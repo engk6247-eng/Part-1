@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ငွေလွှဲပြေစာ ပို့ရန်</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Pyidaungsu", "Segoe UI", sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 16px;
+      min-height: 100vh;
+    }
+    .container {
+      max-width: 460px;
+      margin: 0 auto;
+      background: #1e293b;
+      border-radius: 16px;
+      padding: 20px;
+      border: 1px solid #334155;
+    }
+    h1 {
+      font-size: 19px;
+      text-align: center;
+      color: #4ade80;
+      margin-bottom: 6px;
+    }
+    .sub {
+      font-size: 13px;
+      text-align: center;
+      color: #94a3b8;
+      margin-bottom: 18px;
+    }
+    label {
+      display: block;
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: #e2e8f0;
+    }
+    select, textarea {
+      width: 100%;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 14px;
+      margin-bottom: 16px;
+    }
+    .upload-box {
+      border: 2px dashed #38bdf8;
+      border-radius: 12px;
+      padding: 18px;
+      text-align: center;
+      background: #0f172a;
+      cursor: pointer;
+      margin-bottom: 16px;
+    }
+    .upload-box input { display: none; }
+    .upload-box p { font-size: 14px; color: #38bdf8; }
+    #preview {
+      max-width: 100%;
+      max-height: 260px;
+      border-radius: 10px;
+      margin-top: 12px;
+      display: none;
+    }
+    .btn {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #fff;
+      background: #16a34a;
+    }
+    .btn:disabled {
+      background: #475569;
+      cursor: not-allowed;
+    }
+    .msg {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 14px;
+      line-height: 1.5;
+      display: none;
+    }
+    .msg.ok { display: block; background: #14532d; color: #bbf7d0; border: 1px solid #22c55e; }
+    .msg.err { display: block; background: #7f1d1d; color: #fecaca; border: 1px solid #ef4444; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🧾 ငွေလွှဲပြေစာ ပို့ရန်</h1>
+    <p class="sub">Package ရွေးချယ်ပြီး ငွေလွှဲပြေစာပုံကို ထည့်ပေးပါ</p>
+
+    <label for="pkgSelect">🎬 Package ရွေးချယ်ပါ</label>
+    <select id="pkgSelect">
+      <option value="">ခဏစောင့်ပါ...</option>
+    </select>
+
+    <label>📸 ငွေလွှဲပြေစာပုံ (Screenshot)</label>
+    <div class="upload-box" onclick="document.getElementById('slipInput').click()">
+      <input type="file" id="slipInput" accept="image/*" />
+      <p id="uploadText">➕ ဤနေရာကို နှိပ်၍ ပြေစာပုံရွေးပါ</p>
+      <img id="preview" alt="Preview" />
+    </div>
+
+    <label for="noteInput">📝 မှတ်ချက် (မထည့်လည်းရသည်)</label>
+    <textarea id="noteInput" rows="2" placeholder="ဥပမာ – ဝယ်ယူလိုသော 1 Movie ဇာတ်ကားနာမည်..."></textarea>
+
+    <button id="submitBtn" class="btn" onclick="submitSlip()">✅ ပြေစာ ပေးပို့မည်</button>
+    <div id="msgBox" class="msg"></div>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+
+    const params = new URLSearchParams(window.location.search);
+    const tgUser = tg?.initDataUnsafe?.user || {};
+    const userId = tgUser.id || params.get("uid") || "";
+    const userName = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(" ") || params.get("name") || "Customer";
+    const username = tgUser.username || "";
+    const preselectedPkg = params.get("pkg") || "";
+
+    let selectedFile = null;
+
+    document.getElementById("slipInput").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      selectedFile = file;
+      document.getElementById("uploadText").textContent = "✅ ရွေးချယ်ပြီး: " + file.name;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = document.getElementById("preview");
+        img.src = ev.target.result;
+        img.style.display = "inline-block";
+      };
+      reader.readAsDataURL(file);
+    });
+
+    async function loadPackages() {
+      const select = document.getElementById("pkgSelect");
+      const msgBox = document.getElementById("msgBox");
+      try {
+        const res = await fetch("/api/packages");
+        const data = await res.json();
+        if (!data.bot_open) {
+          msgBox.className = "msg err";
+          msgBox.textContent = "⚠️ Server ပြုပြင်နေခြင်းကြောင့် Bot ကို ယာယီပိတ်ထားပါသည်။";
+          document.getElementById("submitBtn").disabled = true;
+        }
+        select.innerHTML = "";
+        data.packages.forEach(p => {
+          const opt = document.createElement("option");
+          opt.value = p.key;
+          opt.textContent = p.enabled ? p.label : `🔴 ${p.label} (ယာယီပိတ်)`;
+          opt.disabled = !p.enabled;
+          if (p.key === preselectedPkg && p.enabled) opt.selected = true;
+          select.appendChild(opt);
+        });
+      } catch (e) {
+        select.innerHTML = '<option value="1movie">1 Movie</option>';
+      }
+    }
+
+    async function submitSlip() {
+      const msgBox = document.getElementById("msgBox");
+      const btn = document.getElementById("submitBtn");
+      const pkg = document.getElementById("pkgSelect").value;
+      const note = document.getElementById("noteInput").value.trim();
+
+      if (!selectedFile) {
+        msgBox.className = "msg err";
+        msgBox.textContent = "⚠️ ငွေလွှဲပြေစာပုံကို အရင်ရွေးချယ်ပေးပါ။";
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "⏳ ပေးပို့နေပါသည်...";
+      msgBox.className = "msg";
+
+      const fd = new FormData();
+      fd.append("user_id", userId);
+      fd.append("user_name", userName);
+      fd.append("username", username);
+      fd.append("package", pkg);
+      fd.append("note", note);
+      fd.append("slip", selectedFile);
+
+      try {
+        const res = await fetch("/api/upload-slip", { method: "POST", body: fd });
+        const data = await res.json();
+        if (data.ok) {
+          msgBox.className = "msg ok";
+          msgBox.textContent = `✅ ပြေစာပေးပို့ပြီးပါပြီ (Order #${data.order_id})။ Admin စစ်ဆေးပြီး Bot မှ အကြောင်းပြန်ပေးပါမည် 🙏`;
+          btn.textContent = "✅ ပေးပို့ပြီးပါပြီ (ပိတ်ရန်နှိပ်ပါ)";
+          btn.disabled = false;
+          btn.onclick = () => { if (tg) tg.close(); };
+        } else {
+          msgBox.className = "msg err";
+          msgBox.textContent = "❌ " + (data.error || "ပေးပို့မရပါ။");
+          btn.disabled = false;
+          btn.textContent = "✅ ပြေစာ ပေးပို့မည်";
+        }
+      } catch (e) {
+        msgBox.className = "msg err";
+        msgBox.textContent = "❌ Network အဆင်မပြေပါ။ ပြန်လည်ကြိုးစားပေးပါ။";
+        btn.disabled = false;
+        btn.textContent = "✅ ပြေစာ ပေးပို့မည်";
+      }
+    }
+
+    loadPackages();
+  </script>
+</body>
+</html>
